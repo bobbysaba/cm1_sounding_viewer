@@ -67,6 +67,51 @@ def test_lapse_rate(snd):
     assert (t0 - t2) / 2.0 == pytest.approx(9.8, abs=0.01)
 
 
+@pytest.mark.parametrize("zbot,ztop", [(0.0, 2000.0), (500.0, 1500.0), (0.0, 1e5)])
+def test_offset_temperature_keep_qv(snd, zbot, ztop):
+    new = edits.offset_temperature(snd, zbot, ztop, -3.0)
+    p0, p1 = snd.derived(), new.derived()
+    m = edits.layer_mask(snd.z, zbot, ztop)
+    assert np.allclose((p1.t - p0.t)[m], -3.0, atol=0.01)
+    assert np.allclose(new.qv, snd.qv)
+
+
+def test_offset_temperature_keep_rh(snd):
+    new = edits.offset_temperature(snd, 0.0, 1e5, 4.0, hold="rh")
+    p0, p1 = snd.derived(), new.derived()
+    assert np.allclose(p1.t - p0.t, 4.0, atol=0.01)
+    assert np.allclose(p1.rh, p0.rh, atol=0.005)
+
+
+@pytest.mark.parametrize("zbot,ztop", [(0.0, 1e5), (500.0, 1500.0)])
+def test_offset_dewpoint_leaves_temperature(snd, zbot, ztop):
+    new = edits.offset_dewpoint(snd, zbot, ztop, -2.0)
+    p0, p1 = snd.derived(), new.derived()
+    m = edits.layer_mask(snd.z, zbot, ztop)
+    assert np.allclose((p1.t - p0.t)[m], 0.0, atol=0.01)
+    assert np.allclose((p1.td - p0.td)[m], -2.0, atol=0.05)
+
+
+def test_offset_dewpoint_capped_at_temperature(snd):
+    new = edits.offset_dewpoint(snd, 0.0, 1e5, 50.0)
+    p1 = new.derived()
+    assert np.all(p1.td <= p1.t + 1e-6)
+    assert not any(sev == "warning" for sev, *_ in new.check())
+
+
+def test_dewpoint_spread(snd):
+    new = edits.set_dewpoint_depression(snd, 0.0, 3000.0, 6.0)
+    p0, p1 = snd.derived(), new.derived()
+    m = edits.layer_mask(snd.z, 0.0, 3000.0)
+    assert np.allclose((p1.t - p1.td)[m], 6.0, atol=0.05)
+    assert np.allclose((p1.t - p0.t)[m], 0.0, atol=0.01)
+
+
+def test_offset_qv_clamps_at_zero(snd):
+    new = edits.offset_qv(snd, 0.0, 1e5, -100.0)
+    assert np.all(new.qv >= 0.0)
+
+
 def test_parameters_reasonable(snd):
     v = params.compute(snd).values
     assert 200 < v["sbcape"] < 500

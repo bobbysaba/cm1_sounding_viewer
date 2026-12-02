@@ -31,7 +31,7 @@ You can also start it with no file and use **File ▸ Open**, or drop a file on 
 - **Smooth edits** (on by default) spreads a drag over neighbouring levels with a Gaussian of the chosen half-width. Turn it off to move exactly one level and keep the kink.
 - **T drags keep** either the mixing ratio or the relative humidity at the edited levels.
 - **Layer operations** act on a height range:
-  - thermodynamics: set lapse rate, add to θ, well-mix θ and qv, scale qv, set RH, cap at saturation, remove superadiabatic layers, smooth θ/qv
+  - thermodynamics: set lapse rate, add to θ, add to T (keeping qv or RH), add to Td, set the T − Td spread, add to qv, well-mix θ and qv, scale qv, set RH, cap at saturation, remove superadiabatic layers, smooth θ/qv
   - winds: rotate shear, scale shear, shift winds, smooth winds
   - With **Smooth edits** on, the thermodynamic operations blend their edges over the smoothing half-width; off, they stop sharply at the layer edges.
   - **Carry wind change above the layer** shifts the winds above the layer with the layer top, so the shear above is unchanged.

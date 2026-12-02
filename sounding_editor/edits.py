@@ -38,11 +38,17 @@ def _taper(z, delta, mask, sigma):
     return out
 
 
-def _set_temperature(snd, t_target, mask, n_iter=3):
-    """set theta so that temperature equals t_target on mask (pressure is re-derived)."""
+def _set_temperature(snd, t_target, mask, n_iter=3, tol=None):
+    """set theta so that temperature equals t_target on mask (pressure is re-derived).
+
+    with `tol` (k) it keeps iterating, up to 50 times, until the temperature is within tol;
+    layers spanning much of the column need this since pressure feeds back on every level above.
+    """
     new = snd.copy()
-    for _ in range(n_iter):
+    for i in range(50 if tol else n_iter):
         prof = new.derived()
+        if tol and np.max(np.abs(prof.t - t_target)[mask]) < tol:
+            break
         new.theta[mask] = t_target[mask] / prof.pi[mask]
     return new
 
@@ -133,6 +139,72 @@ def offset_theta(snd, zbot, ztop, dtheta, sigma=0.0):
     mask = layer_mask(snd.z, zbot, ztop)
     dth = np.where(mask, dtheta, 0.0)
     return _apply_thermo_delta(snd, dth, np.zeros_like(dth), mask, sigma)
+
+
+def _profile_delta(snd, zbot, ztop, value, sigma):
+    """constant `value` in the layer, tapered outside it; returns (delta, mask of nonzero levels)."""
+    mask = layer_mask(snd.z, zbot, ztop)
+    d = _taper(snd.z, np.where(mask, value, 0.0), mask, sigma)
+    return d, d != 0.0
+
+
+def offset_temperature(snd, zbot, ztop, dt, sigma=0.0, hold="qv"):
+    """add dt (k) to the temperature in the layer; hold='qv' keeps mixing ratio, 'rh' keeps rh."""
+    d, m = _profile_delta(snd, zbot, ztop, dt, sigma)
+    if not m.any():
+        return snd.copy()
+    prof = snd.derived()
+    t_target = prof.t + d
+    new = _set_temperature(snd, t_target, m, tol=1e-4)
+    if hold == "rh":
+        for _ in range(4):
+            p2 = new.derived()
+            e = prof.rh * thermo.sat_vapor_pres(t_target)   # rh is a vapor-pressure ratio
+            new.qv[m] = (thermo.EPS * e / (p2.p - e))[m] * 1000.0
+            new = _set_temperature(new, t_target, m, tol=1e-4)
+    return new
+
+
+def offset_temperature_rh(snd, zbot, ztop, dt, sigma=0.0):
+    return offset_temperature(snd, zbot, ztop, dt, sigma, hold="rh")
+
+
+def _set_dewpoint(snd, td_target, t_target, mask, n_iter=3):
+    """set qv so the dewpoint equals td_target on mask while temperature stays at t_target."""
+    new = snd.copy()
+    for _ in range(n_iter):
+        p = new.derived().p
+        new.qv[mask] = thermo.sat_mixing_ratio(td_target[mask], p[mask]) * 1000.0
+        new = _set_temperature(new, t_target, mask, tol=1e-4)
+    return new
+
+
+def offset_dewpoint(snd, zbot, ztop, dtd, sigma=0.0):
+    """add dtd (k) to the dewpoint in the layer (capped at the temperature); temperature is unchanged."""
+    d, m = _profile_delta(snd, zbot, ztop, dtd, sigma)
+    if not m.any():
+        return snd.copy()
+    prof = snd.derived()
+    td_target = np.minimum(prof.td + d, prof.t)
+    return _set_dewpoint(snd, td_target, prof.t, m)
+
+
+def set_dewpoint_depression(snd, zbot, ztop, spread, sigma=0.0):
+    """set T - Td to a constant (k) in the layer; temperature is unchanged."""
+    mask = layer_mask(snd.z, zbot, ztop)
+    if not mask.any():
+        return snd.copy()
+    prof = snd.derived()
+    w = _taper(snd.z, np.where(mask, 1.0, 0.0), mask, sigma)
+    m = w > 0
+    td_target = prof.td + w * (prof.t - spread - prof.td)
+    return _set_dewpoint(snd, np.minimum(td_target, prof.t), prof.t, m)
+
+
+def offset_qv(snd, zbot, ztop, dqv, sigma=0.0):
+    mask = layer_mask(snd.z, zbot, ztop)
+    d = np.where(mask, dqv, 0.0)
+    return _apply_thermo_delta(snd, np.zeros_like(d), d, mask, sigma)
 
 
 def well_mixed(snd, zbot, ztop, sigma=0.0):
@@ -290,6 +362,11 @@ def smooth_winds(snd, zbot, ztop, width):
 LAYER_OPS = {
     "lapse": ("Set lapse rate", set_lapse_rate, [("Lapse rate (K/km)", 7.0, -20.0, 12.0, 0.1, 2)], True, False),
     "dtheta": ("Add to θ", offset_theta, [("Δθ (K)", 1.0, -30.0, 30.0, 0.1, 2)], True, False),
+    "dt": ("Add to T (keep qv)", offset_temperature, [("ΔT (K)", 1.0, -30.0, 30.0, 0.1, 2)], True, False),
+    "dt_rh": ("Add to T (keep RH)", offset_temperature_rh, [("ΔT (K)", 1.0, -30.0, 30.0, 0.1, 2)], True, False),
+    "dtd": ("Add to Td", offset_dewpoint, [("ΔTd (K)", 1.0, -30.0, 30.0, 0.1, 2)], True, False),
+    "dd": ("Set T − Td spread", set_dewpoint_depression, [("T − Td (K)", 5.0, 0.0, 50.0, 0.5, 1)], True, False),
+    "dqv": ("Add to qv", offset_qv, [("Δqv (g/kg)", 1.0, -30.0, 30.0, 0.1, 2)], True, False),
     "mix": ("Well-mix θ and qv", well_mixed, [], True, False),
     "scaleq": ("Scale qv", scale_qv, [("Factor", 1.1, 0.0, 5.0, 0.01, 3)], True, False),
     "rh": ("Set RH", set_rh, [("RH (%)", 90.0, 0.0, 100.0, 1.0, 1)], True, False),

@@ -95,3 +95,7 @@ for f in (0.9, 1.0, 1.1):
 pip install -e ".[test]"
 pytest
 ```
+
+## License
+
+Free software under the [GNU General Public License v3.0 or later](LICENSE): you may use, study, change and share it, and anything you distribute that is built on it must stay under the same license, with its source.

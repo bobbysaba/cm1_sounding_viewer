@@ -7,6 +7,13 @@ name = "cm1-sounding-editor"
 version = "0.1.0"
 description = "View, diagnose, and edit CM1 input_sounding files"
 requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "Bobby Saba", email = "bobbysabawx@gmail.com" }]
+classifiers = [
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+]
 dependencies = ["numpy>=1.22", "PyQt6>=6.4", "pyqtgraph>=0.13.3"]
 
 [project.optional-dependencies]
